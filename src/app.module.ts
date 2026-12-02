@@ -8,6 +8,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { ReviewsModule } from './modules/reviews/reviews.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     AuthModule,
     MentorsModule,
     MessagingModule,
+    ReviewsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

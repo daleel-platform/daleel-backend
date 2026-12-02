@@ -12,5 +12,6 @@ export default defineConfig({
     root: './',
     include: ['**/*.e2e-spec.ts'],
     globalSetup: ['./test/global-setup.e2e.ts'],
+    fileParallelism: false,
   },
 });

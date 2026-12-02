@@ -22,11 +22,27 @@ describe('MentorsService', () => {
     findMany: vi.fn(),
     count: vi.fn(),
   };
-  const prisma = { mentorProfile, $transaction: vi.fn() };
+
+  const review = {
+    aggregate: vi.fn(),
+    groupBy: vi.fn(),
+  };
+
+  const prisma = {
+    mentorProfile,
+    review,
+    $transaction: vi.fn(),
+  };
+
   const users = { findById: vi.fn() };
   const embeddings = { refresh: vi.fn() };
   beforeEach(async () => {
     vi.resetAllMocks();
+    review.aggregate.mockResolvedValue({
+      _avg: { rating: null },
+      _count: { rating: 0 },
+    });
+    review.groupBy.mockResolvedValue([]);
     const module = await Test.createTestingModule({
       providers: [
         MentorsService,
@@ -172,15 +188,58 @@ describe('MentorsService', () => {
   });
   it('only retrieves active public profiles', async () => {
     mentorProfile.findUnique.mockResolvedValue(profile);
-    expect(await service.findOne('mentor-id')).toEqual(profile);
+
+    expect(await service.findOne('mentor-id')).toEqual({
+      ...profile,
+      averageRating: null,
+      reviewCount: 0,
+    });
+
     expect(mentorProfile.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'mentor-id', isActive: true } }),
+      expect.objectContaining({
+        where: { id: 'mentor-id', isActive: true },
+      }),
     );
     mentorProfile.findUnique.mockResolvedValue(null);
     await expect(service.findOne('missing')).rejects.toMatchObject({
       status: 404,
     });
+
+    expect(review.aggregate).toHaveBeenCalledTimes(1);
   });
+
+  it('returns the average rating and review count for a mentor', async () => {
+    mentorProfile.findUnique.mockResolvedValue(profile);
+
+    review.aggregate.mockResolvedValue({
+      _avg: { rating: 4.5 },
+      _count: { rating: 4 },
+    });
+
+    const result = await service.findOne('mentor-id');
+
+    expect(result).toEqual({
+      ...profile,
+      averageRating: 4.5,
+      reviewCount: 4,
+    });
+
+    expect(review.aggregate).toHaveBeenCalledWith({
+      where: { mentorProfileId: 'mentor-id' },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
+  });
+
+  it('returns null average and zero count for a mentor without reviews', async () => {
+    mentorProfile.findUnique.mockResolvedValue(profile);
+
+    const result = await service.findOne('mentor-id');
+
+    expect(result.averageRating).toBeNull();
+    expect(result.reviewCount).toBe(0);
+  });
+
   it('combines filters and uses the same predicate for count and page within a transaction', async () => {
     prisma.$transaction.mockResolvedValue([[profile], 3]);
     const result = await service.findAll({
@@ -204,7 +263,11 @@ describe('MentorsService', () => {
         ],
       },
     });
-    expect(mentorProfile.count).toHaveBeenCalledWith({ where: options.where });
+
+    expect(mentorProfile.count).toHaveBeenCalledWith({
+      where: options.where,
+    });
+
     expect(result.meta).toEqual({
       totalItems: 3,
       itemCount: 1,
@@ -215,6 +278,71 @@ describe('MentorsService', () => {
       hasPreviousPage: true,
     });
   });
+  it('returns rating statistics for multiple mentors using one grouped query', async () => {
+    const secondProfile = {
+      id: 'mentor-2',
+      headline: 'Second Mentor',
+    };
+
+    const thirdProfile = {
+      id: 'mentor-3',
+      headline: 'Third Mentor',
+    };
+
+    prisma.$transaction.mockResolvedValue([
+      [profile, secondProfile, thirdProfile],
+      3,
+    ]);
+
+    review.groupBy.mockResolvedValue([
+      {
+        mentorProfileId: 'mentor-id',
+        _avg: { rating: 4.5 },
+        _count: { rating: 4 },
+      },
+      {
+        mentorProfileId: 'mentor-2',
+        _avg: { rating: 3 },
+        _count: { rating: 2 },
+      },
+    ]);
+
+    const result = await service.findAll(new MentorQueryDto());
+
+    expect(result.items).toEqual([
+      {
+        ...profile,
+        averageRating: 4.5,
+        reviewCount: 4,
+      },
+      {
+        ...secondProfile,
+        averageRating: 3,
+        reviewCount: 2,
+      },
+      {
+        ...thirdProfile,
+        averageRating: null,
+        reviewCount: 0,
+      },
+    ]);
+
+    expect(review.groupBy).toHaveBeenCalledTimes(1);
+
+    expect(review.groupBy).toHaveBeenCalledWith({
+      by: ['mentorProfileId'],
+      where: {
+        mentorProfileId: {
+          in: ['mentor-id', 'mentor-2', 'mentor-3'],
+        },
+      },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
+
+    expect(review.aggregate).not.toHaveBeenCalled();
+  });
+
   it('handles empty pages and rejects unsafe offsets', async () => {
     prisma.$transaction.mockResolvedValue([[], 0]);
     expect((await service.findAll(new MentorQueryDto())).meta).toMatchObject({
@@ -223,6 +351,7 @@ describe('MentorsService', () => {
       hasNextPage: false,
       hasPreviousPage: false,
     });
+    expect(review.groupBy).not.toHaveBeenCalled();
     await expect(
       service.findAll({ page: Number.MAX_SAFE_INTEGER, limit: 50 }),
     ).rejects.toMatchObject({ status: 400 });

@@ -119,4 +119,87 @@ describe('environment validation', () => {
       ).toThrow('Environment validation error');
     }
   });
+
+  it('allows omitted LiveKit credentials, rejects partial ones, and validates LIVEKIT_URL protocols', () => {
+    expect(validate(validConfig).LIVEKIT_URL).toBeUndefined();
+
+    expect(() =>
+      validate({ ...validConfig, LIVEKIT_URL: 'ws://localhost:7880' }),
+    ).toThrow('Environment validation error');
+    expect(() =>
+      validate({
+        ...validConfig,
+        LIVEKIT_URL: 'ws://localhost:7880',
+        LIVEKIT_API_KEY: 'devkey',
+      }),
+    ).toThrow('Environment validation error');
+
+    try {
+      validate({ ...validConfig, LIVEKIT_API_SECRET: 'livekit-secret-value' });
+    } catch (error) {
+      expect(String(error)).not.toContain('livekit-secret-value');
+    }
+
+    for (const url of [
+      'ws://localhost:7880',
+      'wss://daleel.livekit.cloud',
+      'http://localhost:7880',
+      'https://livekit.example.com',
+    ]) {
+      const config = validate({
+        ...validConfig,
+        LIVEKIT_URL: url,
+        LIVEKIT_API_KEY: 'devkey',
+        LIVEKIT_API_SECRET: 'local-dev-only-livekit-secret-32-chars',
+      });
+      expect(config.LIVEKIT_URL).toBe(url);
+    }
+
+    for (const invalidUrl of [
+      '',
+      'not-a-url',
+      'localhost:7880',
+      'ftp://localhost:7880',
+    ]) {
+      expect(() =>
+        validate({
+          ...validConfig,
+          LIVEKIT_URL: invalidUrl,
+          LIVEKIT_API_KEY: 'devkey',
+          LIVEKIT_API_SECRET: 'local-dev-only-livekit-secret-32-chars',
+        }),
+      ).toThrow('Environment validation error');
+    }
+  });
+
+  it('requires LiveKit credentials in production but allows omitting them in non-production', () => {
+    const prodBase = {
+      ...validConfig,
+      NODE_ENV: 'production',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'mailer',
+      SMTP_PASSWORD: 'smtp-password',
+      SMTP_FROM: 'noreply@example.com',
+    };
+
+    expect(() => validate(prodBase)).toThrow(
+      'LiveKit configuration is required in production',
+    );
+
+    const validatedProd = validate({
+      ...prodBase,
+      LIVEKIT_URL: 'wss://daleel.livekit.cloud',
+      LIVEKIT_API_KEY: 'prodkey',
+      LIVEKIT_API_SECRET: 'prod-livekit-secret-32-characters-long',
+    });
+    expect(validatedProd.LIVEKIT_URL).toBe('wss://daleel.livekit.cloud');
+
+    expect(
+      validate({ ...validConfig, NODE_ENV: 'development' }).LIVEKIT_URL,
+    ).toBeUndefined();
+    expect(
+      validate({ ...validConfig, NODE_ENV: 'test' }).LIVEKIT_URL,
+    ).toBeUndefined();
+  });
 });

@@ -155,6 +155,37 @@ export class EnvironmentVariables {
   @Min(60)
   @Max(86400)
   RECOMMENDATIONS_CACHE_TTL: number = 3600;
+
+  @ValidateIf((env: EnvironmentVariables) =>
+    [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET].some(
+      (value) => value !== undefined,
+    ),
+  )
+  @IsNotEmpty()
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['ws', 'wss', 'http', 'https'],
+  })
+  LIVEKIT_URL?: string;
+
+  @ValidateIf((env: EnvironmentVariables) =>
+    [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET].some(
+      (value) => value !== undefined,
+    ),
+  )
+  @IsString()
+  @IsNotEmpty()
+  LIVEKIT_API_KEY?: string;
+
+  @ValidateIf((env: EnvironmentVariables) =>
+    [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET].some(
+      (value) => value !== undefined,
+    ),
+  )
+  @IsString()
+  @IsNotEmpty()
+  LIVEKIT_API_SECRET?: string;
 }
 
 export function validate(

@@ -241,25 +241,21 @@ export class MeetingsService {
     meeting: Pick<MeetingResponseDto, 'scheduledStartAt' | 'scheduledEndAt'>,
     nowMs: number,
   ): number {
-    if (!meeting.scheduledStartAt || !meeting.scheduledEndAt) {
+    const bounds = this.getJoinWindowBounds(meeting);
+    if (!bounds) {
       return AD_HOC_TOKEN_TTL_SECONDS;
     }
 
-    const { windowStartMs, windowEndMs } = this.getJoinWindowBounds(
-      meeting.scheduledStartAt,
-      meeting.scheduledEndAt,
-    );
-
-    if (nowMs < windowStartMs) {
+    if (nowMs < bounds.windowStartMs) {
       throw new BadRequestException('Meeting join window has not opened yet');
     }
-    if (nowMs > windowEndMs) {
+    if (nowMs > bounds.windowEndMs) {
       throw new BadRequestException('Meeting join window has expired');
     }
 
     return Math.max(
       MIN_TOKEN_TTL_SECONDS,
-      Math.floor((windowEndMs - nowMs) / 1000),
+      Math.floor((bounds.windowEndMs - nowMs) / 1000),
     );
   }
 
@@ -267,27 +263,27 @@ export class MeetingsService {
     meeting: Pick<MeetingResponseDto, 'scheduledStartAt' | 'scheduledEndAt'>,
     nowMs: number,
   ): boolean {
-    if (!meeting.scheduledStartAt || !meeting.scheduledEndAt) {
+    const bounds = this.getJoinWindowBounds(meeting);
+    if (!bounds) {
       return true;
     }
 
-    const { windowStartMs, windowEndMs } = this.getJoinWindowBounds(
-      meeting.scheduledStartAt,
-      meeting.scheduledEndAt,
-    );
-
-    return nowMs >= windowStartMs && nowMs <= windowEndMs;
+    return nowMs >= bounds.windowStartMs && nowMs <= bounds.windowEndMs;
   }
 
   private getJoinWindowBounds(
-    scheduledStartAt: Date,
-    scheduledEndAt: Date,
-  ): { windowStartMs: number; windowEndMs: number } {
+    meeting: Pick<MeetingResponseDto, 'scheduledStartAt' | 'scheduledEndAt'>,
+  ): { windowStartMs: number; windowEndMs: number } | null {
+    if (!meeting.scheduledStartAt || !meeting.scheduledEndAt) {
+      return null;
+    }
+
     return {
       windowStartMs:
-        scheduledStartAt.getTime() - MEETING_EARLY_JOIN_MINUTES * 60_000,
+        meeting.scheduledStartAt.getTime() -
+        MEETING_EARLY_JOIN_MINUTES * 60_000,
       windowEndMs:
-        scheduledEndAt.getTime() + MEETING_LATE_GRACE_MINUTES * 60_000,
+        meeting.scheduledEndAt.getTime() + MEETING_LATE_GRACE_MINUTES * 60_000,
     };
   }
 }

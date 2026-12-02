@@ -14,7 +14,6 @@ import {
   MEETING_EARLY_JOIN_MINUTES,
   MEETING_LATE_GRACE_MINUTES,
   MEETING_MAX_PARTICIPANTS,
-  MIN_TOKEN_TTL_SECONDS,
 } from './meetings.constants.js';
 import { MeetingsService } from './meetings.service.js';
 
@@ -354,7 +353,27 @@ describe('MeetingsService', () => {
       expect(result.token).toBe('signed-livekit-jwt');
     });
 
-    it('allows joining exactly 60 minutes after scheduledEndAt with clamped minimum TTL', async () => {
+    it('allows joining 30 seconds before join window expiry with exact remaining TTL', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(
+        new Date(
+          scheduledEnd.getTime() + MEETING_LATE_GRACE_MINUTES * 60_000 - 30_000,
+        ),
+      );
+      const meeting = makeMeeting();
+      prisma.meeting.findUnique.mockResolvedValue(meeting);
+
+      await service.joinMeeting(meetingId, user1Id);
+
+      expect(livekitService.createParticipantToken).toHaveBeenCalledWith({
+        roomName: meeting.roomName,
+        identity: user1Id,
+        name: participant1.name,
+        ttlSeconds: 30,
+      });
+    });
+
+    it('allows joining exactly 60 minutes after scheduledEndAt with 1-second clamped minimum TTL', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(
         new Date(scheduledEnd.getTime() + MEETING_LATE_GRACE_MINUTES * 60_000),
@@ -368,7 +387,7 @@ describe('MeetingsService', () => {
         roomName: meeting.roomName,
         identity: user1Id,
         name: participant1.name,
-        ttlSeconds: MIN_TOKEN_TTL_SECONDS,
+        ttlSeconds: 1,
       });
     });
 

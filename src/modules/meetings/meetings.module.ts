@@ -10,6 +10,6 @@ import { MeetingsService } from './meetings.service.js';
   imports: [PrismaModule, JwtModule.register({})],
   controllers: [MeetingsController],
   providers: [LiveKitService, MeetingsService, JwtAuthGuard],
-  exports: [MeetingsService, LiveKitService],
+  exports: [MeetingsService],
 })
 export class MeetingsModule {}

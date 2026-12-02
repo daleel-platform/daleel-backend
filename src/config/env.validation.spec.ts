@@ -171,4 +171,35 @@ describe('environment validation', () => {
       ).toThrow('Environment validation error');
     }
   });
+
+  it('requires LiveKit credentials in production but allows omitting them in non-production', () => {
+    const prodBase = {
+      ...validConfig,
+      NODE_ENV: 'production',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'mailer',
+      SMTP_PASSWORD: 'smtp-password',
+      SMTP_FROM: 'noreply@example.com',
+    };
+
+    expect(() => validate(prodBase)).toThrow(
+      'LiveKit configuration is required in production',
+    );
+
+    const validatedProd = validate({
+      ...prodBase,
+      LIVEKIT_URL: 'wss://daleel.livekit.cloud',
+      LIVEKIT_API_KEY: 'prodkey',
+      LIVEKIT_API_SECRET: 'prod-livekit-secret-32-characters-long',
+    });
+    expect(validatedProd.LIVEKIT_URL).toBe('wss://daleel.livekit.cloud');
+
+    expect(
+      validate({ ...validConfig, NODE_ENV: 'development' }).LIVEKIT_URL,
+    ).toBeUndefined();
+    expect(
+      validate({ ...validConfig, NODE_ENV: 'test' }).LIVEKIT_URL,
+    ).toBeUndefined();
+  });
 });

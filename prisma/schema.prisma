@@ -21,6 +21,7 @@ model User {
   passwordResetExpiresAt DateTime? @map("password_reset_expires_at")
 
   mentorProfile          MentorProfile?
+  favoriteMentors        FavoriteMentor[]
   conversationsInitiated Conversation[] @relation("UserConversation1")
   conversationsReceived  Conversation[] @relation("UserConversation2")
   messagesSent           Message[]      @relation("SentMessages")
@@ -46,8 +47,22 @@ model MentorProfile {
 
   user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   experiences MentorExperience[]
+  favoritedBy FavoriteMentor[]
 
   @@map("mentor_profiles")
+}
+
+model FavoriteMentor {
+  userId          String   @map("user_id")
+  mentorProfileId String   @map("mentor_profile_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mentorProfile MentorProfile @relation(fields: [mentorProfileId], references: [id], onDelete: Cascade)
+
+  @@id([userId, mentorProfileId])
+  @@index([userId, createdAt])
+  @@map("favorite_mentors")
 }
 
 model MentorExperience {

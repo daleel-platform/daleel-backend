@@ -6,6 +6,7 @@ import { UsersModule } from '../users/users.module.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { MentorsController } from './mentors.controller.js';
 import { MentorsService } from './mentors.service.js';
+import { MentorFavoritesService } from './mentor-favorites.service.js';
 import { MentorMatchingService } from './mentor-matching.service.js';
 import { MentorEmbeddingService } from './mentor-embedding.service.js';
 import { EmbeddingProvider } from './embedding.provider.js';
@@ -21,6 +22,7 @@ import { EmbeddingProvider } from './embedding.provider.js';
   controllers: [MentorsController],
   providers: [
     MentorsService,
+    MentorFavoritesService,
     MentorMatchingService,
     MentorEmbeddingService,
     EmbeddingProvider,

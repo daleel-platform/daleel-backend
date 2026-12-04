@@ -35,7 +35,7 @@ export const MENTOR_PUBLIC_INCLUDE = {
 } satisfies Prisma.MentorProfileInclude;
 
 /** Vectors are internal to matching; never load them for public responses. */
-const NO_EMBEDDING = { embedding: true, embeddingModel: true } as const;
+export const NO_EMBEDDING = { embedding: true, embeddingModel: true } as const;
 
 @Injectable()
 export class MentorsService {

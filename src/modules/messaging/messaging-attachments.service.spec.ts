@@ -15,7 +15,7 @@ import {
   MESSAGE_REPLY_SELECT,
   SIGNED_MEDIA_URL_TTL_SECONDS,
 } from './messaging.constants.js';
-import { MessagingGateway } from './messaging.gateway.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 
 describe('MessagingAttachmentsService', () => {
   let service: MessagingAttachmentsService;
@@ -38,8 +38,8 @@ describe('MessagingAttachmentsService', () => {
     getSignedUrl: ReturnType<typeof vi.fn>;
     deleteFile: ReturnType<typeof vi.fn>;
   };
-  let messagingGateway: {
-    emitMessageCreated: ReturnType<typeof vi.fn>;
+  let realtime: {
+    emitToUsers: ReturnType<typeof vi.fn>;
   };
 
   const userAId = '11111111-1111-1111-1111-111111111111';
@@ -92,8 +92,8 @@ describe('MessagingAttachmentsService', () => {
       deleteFile: vi.fn().mockResolvedValue(undefined),
     };
 
-    messagingGateway = {
-      emitMessageCreated: vi.fn(),
+    realtime = {
+      emitToUsers: vi.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -102,7 +102,7 @@ describe('MessagingAttachmentsService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: ConversationsService, useValue: conversationsService },
         { provide: StorageService, useValue: storageService },
-        { provide: MessagingGateway, useValue: messagingGateway },
+        { provide: RealtimeService, useValue: realtime },
       ],
     }).compile();
 
@@ -245,8 +245,9 @@ describe('MessagingAttachmentsService', () => {
         updatedAt: mockDate,
       });
       expect('mediaPublicId' in result).toBe(false);
-      expect(messagingGateway.emitMessageCreated).toHaveBeenCalledWith(
-        conversationId,
+      expect(realtime.emitToUsers).toHaveBeenCalledWith(
+        [userAId, userBId],
+        'messageCreated',
         result,
       );
     });
@@ -322,7 +323,7 @@ describe('MessagingAttachmentsService', () => {
       ).rejects.toThrow(ServiceUnavailableException);
 
       expect(prisma.$transaction).not.toHaveBeenCalled();
-      expect(messagingGateway.emitMessageCreated).not.toHaveBeenCalled();
+      expect(realtime.emitToUsers).not.toHaveBeenCalled();
     });
 
     it('performs best-effort Cloudinary cleanup and rethrows when Prisma transaction fails', async () => {
@@ -353,7 +354,7 @@ describe('MessagingAttachmentsService', () => {
         type: 'authenticated',
         resourceType: 'image',
       });
-      expect(messagingGateway.emitMessageCreated).not.toHaveBeenCalled();
+      expect(realtime.emitToUsers).not.toHaveBeenCalled();
     });
   });
 

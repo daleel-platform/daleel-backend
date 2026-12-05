@@ -1,3 +1,4 @@
+import { RealtimeService } from '../realtime/realtime.service.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -17,6 +18,7 @@ import {
 
 describe('MessagesService', () => {
   let service: MessagesService;
+  const emitToUsers = vi.fn();
   let prisma: {
     message: {
       findUnique: ReturnType<typeof vi.fn>;
@@ -45,6 +47,7 @@ describe('MessagesService', () => {
   const mockDate = new Date('2026-10-16T12:00:00Z');
 
   beforeEach(async () => {
+    emitToUsers.mockClear();
     prisma = {
       message: {
         findUnique: vi.fn(),
@@ -74,6 +77,7 @@ describe('MessagesService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        { provide: RealtimeService, useValue: { emitToUsers } },
         MessagesService,
         {
           provide: PrismaService,
@@ -103,6 +107,7 @@ describe('MessagesService', () => {
         id: messageId,
         conversationId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         type: MessageType.TEXT,
         content: 'Test message',
         mediaPublicId: null,
@@ -135,6 +140,19 @@ describe('MessagesService', () => {
       expect(result.id).toBe(messageId);
       expect(result.content).toBe('Test message');
       expect(result.isDeleted).toBe(false);
+      expect(emitToUsers).toHaveBeenCalledWith(
+        [userAId, userBId],
+        'messageCreated',
+        result,
+      );
+    });
+
+    it('does not emit a created message if the transaction fails', async () => {
+      prisma.$transaction.mockRejectedValue(new Error('database unavailable'));
+      await expect(
+        service.createMessage(userAId, { conversationId, content: 'Hello' }),
+      ).rejects.toThrow('database unavailable');
+      expect(emitToUsers).not.toHaveBeenCalled();
     });
 
     it('should throw NotFoundException if reply target does not exist', async () => {
@@ -198,6 +216,7 @@ describe('MessagesService', () => {
       prisma.message.findUnique.mockResolvedValue({
         id: messageId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         deletedAt: mockDate,
       });
 
@@ -213,6 +232,7 @@ describe('MessagesService', () => {
       prisma.message.findUnique.mockResolvedValue({
         id: messageId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         deletedAt: null,
       });
 
@@ -220,6 +240,7 @@ describe('MessagesService', () => {
         id: messageId,
         conversationId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         type: MessageType.TEXT,
         content: 'New content',
         mediaPublicId: null,
@@ -249,6 +270,7 @@ describe('MessagesService', () => {
       prisma.message.findUnique.mockResolvedValue({
         id: messageId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         deletedAt: null,
       });
 
@@ -256,6 +278,7 @@ describe('MessagesService', () => {
         id: messageId,
         conversationId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         type: MessageType.IMAGE,
         content: 'Updated caption',
         mediaPublicId: `daleel/conversations/${conversationId}/img-1`,
@@ -311,6 +334,7 @@ describe('MessagesService', () => {
       prisma.message.findUnique.mockResolvedValue({
         id: messageId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         deletedAt: mockDate,
       });
 
@@ -323,6 +347,7 @@ describe('MessagesService', () => {
       prisma.message.findUnique.mockResolvedValue({
         id: messageId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         deletedAt: null,
         mediaPublicId: null,
         mimeType: null,
@@ -332,6 +357,7 @@ describe('MessagesService', () => {
         id: messageId,
         conversationId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         type: MessageType.TEXT,
         content: 'Original text in database',
         mediaPublicId: null,
@@ -360,6 +386,7 @@ describe('MessagesService', () => {
       prisma.message.findUnique.mockResolvedValue({
         id: messageId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         deletedAt: null,
         mediaPublicId: publicId,
         mimeType: 'image/png',
@@ -369,6 +396,7 @@ describe('MessagesService', () => {
         id: messageId,
         conversationId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         type: MessageType.IMAGE,
         content: 'Caption',
         mediaPublicId: publicId,
@@ -405,6 +433,7 @@ describe('MessagesService', () => {
       prisma.message.findUnique.mockResolvedValue({
         id: messageId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         deletedAt: null,
         mediaPublicId: publicId,
         mimeType: 'application/pdf',
@@ -417,6 +446,7 @@ describe('MessagesService', () => {
         id: messageId,
         conversationId,
         senderId: userAId,
+        conversation: { participant1Id: userAId, participant2Id: userBId },
         type: MessageType.DOCUMENT,
         content: '',
         mediaPublicId: publicId,
@@ -459,6 +489,7 @@ describe('MessagesService', () => {
           id: 'msg-3',
           conversationId,
           senderId: userAId,
+          conversation: { participant1Id: userAId, participant2Id: userBId },
           type: MessageType.TEXT,
           content: 'Third',
           mediaPublicId: null,
@@ -493,6 +524,7 @@ describe('MessagesService', () => {
           id: 'msg-1',
           conversationId,
           senderId: userAId,
+          conversation: { participant1Id: userAId, participant2Id: userBId },
           type: MessageType.TEXT,
           content: 'First',
           mediaPublicId: null,
@@ -534,6 +566,7 @@ describe('MessagesService', () => {
           id: 'msg-1',
           conversationId,
           senderId: userAId,
+          conversation: { participant1Id: userAId, participant2Id: userBId },
           type: MessageType.TEXT,
           content: 'First',
           mediaPublicId: null,
@@ -586,6 +619,7 @@ describe('MessagesService', () => {
           id: 'msg-4',
           conversationId,
           senderId: userAId,
+          conversation: { participant1Id: userAId, participant2Id: userBId },
           type: MessageType.IMAGE,
           content: 'Active image',
           mediaPublicId: imgPublicId,
@@ -644,6 +678,7 @@ describe('MessagesService', () => {
           id: 'msg-1',
           conversationId,
           senderId: userAId,
+          conversation: { participant1Id: userAId, participant2Id: userBId },
           type: MessageType.TEXT,
           content: 'Plain text',
           mediaPublicId: null,

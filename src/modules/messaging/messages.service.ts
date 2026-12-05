@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { ConversationsService } from './conversations.service.js';
@@ -34,6 +35,7 @@ export class MessagesService {
     private readonly prisma: PrismaService,
     private readonly conversationsService: ConversationsService,
     private readonly storageService: StorageService,
+    private readonly realtime: RealtimeService,
   ) {
     this.signMediaUrl = createMediaUrlSigner(this.storageService);
   }
@@ -45,7 +47,7 @@ export class MessagesService {
     userId: string,
     dto: SendMessageDto,
   ): Promise<MessageResponseDto> {
-    await this.conversationsService.validateParticipant(
+    const conversation = await this.conversationsService.validateParticipant(
       dto.conversationId,
       userId,
     );
@@ -83,7 +85,13 @@ export class MessagesService {
       }),
     ]);
 
-    return mapMessage(message, this.signMediaUrl);
+    const response = mapMessage(message, this.signMediaUrl);
+    this.realtime.emitToUsers(
+      [conversation.participant1Id, conversation.participant2Id],
+      'messageCreated',
+      response,
+    );
+    return response;
   }
 
   /**
@@ -96,6 +104,9 @@ export class MessagesService {
     const existing = await this.prisma.message.findUnique({
       where: { id: dto.messageId },
       include: {
+        conversation: {
+          select: { participant1Id: true, participant2Id: true },
+        },
         replyTo: {
           select: MESSAGE_REPLY_SELECT,
         },
@@ -127,7 +138,16 @@ export class MessagesService {
       },
     });
 
-    return mapMessage(updated, this.signMediaUrl);
+    const response = mapMessage(updated, this.signMediaUrl);
+    this.realtime.emitToUsers(
+      [
+        existing.conversation.participant1Id,
+        existing.conversation.participant2Id,
+      ],
+      'messageUpdated',
+      response,
+    );
+    return response;
   }
 
   /**
@@ -144,6 +164,9 @@ export class MessagesService {
         id: true,
         senderId: true,
         deletedAt: true,
+        conversation: {
+          select: { participant1Id: true, participant2Id: true },
+        },
         mediaPublicId: true,
         mimeType: true,
       },
@@ -191,6 +214,18 @@ export class MessagesService {
       }
     }
 
+    this.realtime.emitToUsers(
+      [
+        existing.conversation.participant1Id,
+        existing.conversation.participant2Id,
+      ],
+      'messageDeleted',
+      {
+        messageId: deleted.id,
+        conversationId: deleted.conversationId,
+        isDeleted: true,
+      },
+    );
     return mapMessage(deleted, this.signMediaUrl);
   }
 

@@ -1,3 +1,4 @@
+import { RealtimeService } from '../realtime/realtime.service.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -14,6 +15,7 @@ import { SIGNED_MEDIA_URL_TTL_SECONDS } from './messaging.constants.js';
 describe('ConversationsService', () => {
   let service: ConversationsService;
   let prisma: {
+    $queryRaw: ReturnType<typeof vi.fn>;
     user: {
       findUnique: ReturnType<typeof vi.fn>;
     };
@@ -35,6 +37,7 @@ describe('ConversationsService', () => {
 
   beforeEach(async () => {
     prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
       user: {
         findUnique: vi.fn(),
       },
@@ -53,6 +56,7 @@ describe('ConversationsService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        { provide: RealtimeService, useValue: { emitToUsers: vi.fn() } },
         ConversationsService,
         {
           provide: PrismaService,

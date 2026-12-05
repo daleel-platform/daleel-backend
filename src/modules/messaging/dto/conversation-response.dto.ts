@@ -4,6 +4,13 @@ import { MessageResponseDto } from './message-response.dto.js';
 import { UserSummaryResponseDto } from './user-summary-response.dto.js';
 
 export class ConversationResponseDto {
+  @ApiProperty({
+    description: 'Unread incoming messages for the current user',
+    minimum: 0,
+  })
+  @Expose()
+  unreadCount!: number;
+
   @ApiProperty({ description: 'Conversation unique identifier' })
   @Expose()
   id!: string;

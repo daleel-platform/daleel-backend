@@ -208,6 +208,155 @@ describe('Messaging (e2e)', () => {
     });
   });
 
+  describe('Unread counts and private read state', () => {
+    it('counts incoming non-deleted messages, bounds reads, and preserves newer arrivals under concurrent reads', async () => {
+      const base = new Date('2026-11-28T12:00:00Z');
+      const first = await prisma.message.create({
+        data: {
+          conversationId,
+          senderId: user2Id,
+          content: 'first',
+          createdAt: base,
+        },
+      });
+      const second = await prisma.message.create({
+        data: {
+          conversationId,
+          senderId: user2Id,
+          content: 'second',
+          createdAt: new Date(base.getTime() + 1000),
+        },
+      });
+      await prisma.message.create({
+        data: {
+          conversationId,
+          senderId: user1Id,
+          content: 'mine',
+          createdAt: base,
+        },
+      });
+      await prisma.message.create({
+        data: {
+          conversationId,
+          senderId: user2Id,
+          content: 'deleted',
+          deletedAt: base,
+          createdAt: base,
+        },
+      });
+      const count = () =>
+        request(app.getHttpServer())
+          .get('/api/v1/conversations/unread-count')
+          .set('Authorization', `Bearer ${user1Token}`)
+          .expect(200);
+      expect((await count()).body.data.totalUnread).toBe(2);
+      const list = await request(app.getHttpServer())
+        .get('/api/v1/conversations')
+        .set('Authorization', `Bearer ${user1Token}`)
+        .expect(200);
+      expect(list.body.data[0].unreadCount).toBe(2);
+      expect(list.body.data[0]).not.toHaveProperty('participant1LastReadAt');
+      expect(list.body.data[0]).not.toHaveProperty('participant2LastReadAt');
+      await request(app.getHttpServer())
+        .post(`/api/v1/conversations/${conversationId}/read`)
+        .set('Authorization', `Bearer ${user3Token}`)
+        .send({})
+        .expect(403);
+      await request(app.getHttpServer())
+        .post(`/api/v1/conversations/${conversationId}/read`)
+        .send({})
+        .expect(401);
+      await request(app.getHttpServer())
+        .post(`/api/v1/conversations/${conversationId}/read`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({ lastMessageId: 'invalid' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .post(`/api/v1/conversations/${conversationId}/read`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({ lastMessageId: first.id })
+        .expect(200);
+      expect((await count()).body.data.totalUnread).toBe(1);
+      await prisma.message.create({
+        data: {
+          conversationId,
+          senderId: user2Id,
+          content: 'arrived later',
+          createdAt: new Date(base.getTime() + 2000),
+        },
+      });
+      await Promise.all(
+        [first, second, first].map((message) =>
+          request(app.getHttpServer())
+            .post(`/api/v1/conversations/${conversationId}/read`)
+            .set('Authorization', `Bearer ${user1Token}`)
+            .send({ lastMessageId: message.id })
+            .expect(200),
+        ),
+      );
+      expect((await count()).body.data.totalUnread).toBe(1);
+      const saved = await prisma.conversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      });
+      const readerField =
+        saved.participant1Id === user1Id
+          ? 'participant1LastReadAt'
+          : 'participant2LastReadAt';
+      const otherField =
+        saved.participant1Id === user1Id
+          ? 'participant2LastReadAt'
+          : 'participant1LastReadAt';
+      expect(saved[readerField]).toEqual(second.createdAt);
+      expect(saved[otherField]).toBeNull();
+      await prisma.message.deleteMany({ where: { conversationId } });
+      await prisma.conversation.update({
+        where: { id: conversationId },
+        data: { participant1LastReadAt: null, participant2LastReadAt: null },
+      });
+    });
+
+    it('synchronizes read state to the readers tabs without leaking it to the other participant', async () => {
+      const clients = [user1Token, user1Token, user2Token].map((token) =>
+        io(baseUrl, {
+          auth: { token },
+          transports: ['websocket'],
+          reconnection: false,
+        }),
+      );
+      try {
+        await Promise.all(
+          clients.map(
+            (client) =>
+              new Promise<void>((resolve) => client.once('connect', resolve)),
+          ),
+        );
+        const leaked: unknown[] = [];
+        clients[2].on('conversationRead', (event) => leaked.push(event));
+        const events = clients
+          .slice(0, 2)
+          .map(
+            (client) =>
+              new Promise<{ conversationId: string }>((resolve) =>
+                client.once('conversationRead', resolve),
+              ),
+          );
+        await request(app.getHttpServer())
+          .post(`/api/v1/conversations/${conversationId}/read`)
+          .set('Authorization', `Bearer ${user1Token}`)
+          .send({})
+          .expect(200);
+        expect(
+          (await Promise.all(events)).every(
+            (event) => event.conversationId === conversationId,
+          ),
+        ).toBe(true);
+        expect(leaked).toEqual([]);
+      } finally {
+        clients.forEach((client) => client.disconnect());
+      }
+    });
+  });
+
   describe('WebSocket Gateway: Real-Time Messaging Flow', () => {
     it('should reject unauthenticated socket connection', async () => {
       await new Promise<void>((resolve) => {
@@ -246,6 +395,31 @@ describe('Messaging (e2e)', () => {
       });
     });
 
+    it('disconnects an expired personal-room subscription even without incoming events', async () => {
+      const shortToken = await jwtService.signAsync(
+        { sub: user1Id },
+        { secret: jwtSecret, expiresIn: 2 },
+      );
+      const client = io(baseUrl, {
+        auth: { token: shortToken },
+        transports: ['websocket'],
+        reconnection: false,
+      });
+      try {
+        const expired = new Promise<{ statusCode: number }>((resolve) =>
+          client.once('error', resolve),
+        );
+        const disconnected = new Promise<void>((resolve) =>
+          client.once('disconnect', () => resolve()),
+        );
+        expect((await expired).statusCode).toBe(401);
+        await disconnected;
+        expect(client.connected).toBe(false);
+      } finally {
+        client.disconnect();
+      }
+    });
+
     it('should establish connection, send message, broadcast, reply, edit, and soft delete', async () => {
       const client1: Socket = io(baseUrl, {
         auth: { token: user1Token },
@@ -272,40 +446,17 @@ describe('Messaging (e2e)', () => {
         new Promise<void>((resolve) => client3.on('connect', resolve)),
       ]);
 
-      // 1. Non-participant client3 attempts to join room -> receives error
+      // Personal rooms are joined automatically; outsiders still cannot send.
       await new Promise<void>((resolve) => {
-        client3.emit(
-          'joinConversation',
-          { conversationId },
-          (_response: unknown) => {
-            // acknowledgement callback if any
-          },
-        );
-
-        client3.on('error', (err: { message: string }) => {
+        client3.once('error', (err: { message: string }) => {
           expect(err.message).toContain('not a participant');
           resolve();
         });
+        client3.emit('sendMessage', {
+          conversationId,
+          content: 'Unauthorized',
+        });
       });
-
-      // 2. Both User1 and User2 join the conversation room
-      const join1 = await new Promise<{ success: boolean }>((resolve) => {
-        client1.emit(
-          'joinConversation',
-          { conversationId },
-          (res: { success: boolean }) => resolve(res),
-        );
-      });
-      expect(join1.success).toBe(true);
-
-      const join2 = await new Promise<{ success: boolean }>((resolve) => {
-        client2.emit(
-          'joinConversation',
-          { conversationId },
-          (res: { success: boolean }) => resolve(res),
-        );
-      });
-      expect(join2.success).toBe(true);
 
       // 3. User1 sends a message -> User2 receives 'messageCreated' broadcast
       let createdMessageId = '';

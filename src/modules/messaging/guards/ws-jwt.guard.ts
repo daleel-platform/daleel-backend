@@ -21,13 +21,13 @@ export class WsJwtGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const client = context.switchToWs().getClient<AuthenticatedSocket>();
 
-    // If user is already verified via connection lifecycle
-    if (client.data?.user?.id) {
-      return true;
-    }
-
     const token = this.extractToken(client);
     if (!token) {
+      client.emit('error', {
+        statusCode: 401,
+        message: 'Unauthorized: Missing access token',
+      });
+      client.disconnect(true);
       throw new WsException('Unauthorized: Missing access token');
     }
 
@@ -41,7 +41,8 @@ export class WsJwtGuard implements CanActivate {
         typeof payload !== 'object' ||
         payload === null ||
         typeof payload.sub !== 'string' ||
-        payload.sub.length === 0
+        payload.sub.length === 0 ||
+        (client.data.user !== undefined && client.data.user.id !== payload.sub)
       ) {
         throw new WsException('Unauthorized: Invalid token payload');
       }
@@ -49,6 +50,11 @@ export class WsJwtGuard implements CanActivate {
       client.data.user = { id: payload.sub };
       return true;
     } catch {
+      client.emit('error', {
+        statusCode: 401,
+        message: 'Unauthorized: Invalid or expired access token',
+      });
+      client.disconnect(true);
       throw new WsException('Unauthorized: Invalid or expired access token');
     }
   }

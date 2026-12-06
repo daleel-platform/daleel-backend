@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -18,6 +21,7 @@ import {
 import { CurrentUser, Serialize } from '../../common/index.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { MentorsService } from './mentors.service.js';
+import { MentorFavoritesService } from './mentor-favorites.service.js';
 import { MentorMatchingService } from './mentor-matching.service.js';
 import { CreateMentorDto } from './dto/create-mentor.dto.js';
 import { UpdateMentorDto } from './dto/update-mentor.dto.js';
@@ -27,6 +31,10 @@ import {
   MentorResponseDto,
   PaginatedMentorResponseDto,
 } from './dto/mentor-response.dto.js';
+import {
+  FavoriteMentorIdsResponseDto,
+  FavoriteMentorStatusDto,
+} from './dto/favorite-mentor-response.dto.js';
 import { MentorRecommendationResponseDto } from './dto/mentor-recommendation-response.dto.js';
 import { RecommendationQueryDto } from './dto/recommendation-query.dto.js';
 
@@ -35,6 +43,7 @@ import { RecommendationQueryDto } from './dto/recommendation-query.dto.js';
 export class MentorsController {
   constructor(
     private readonly mentors: MentorsService,
+    private readonly favorites: MentorFavoritesService,
     private readonly matching: MentorMatchingService,
   ) {}
 
@@ -104,6 +113,72 @@ export class MentorsController {
     @Query() query: RecommendationQueryDto,
   ): Promise<MentorRecommendationResponseDto> {
     return this.matching.recommend(userId, query.limit);
+  }
+
+  // Declared before GET :id, otherwise "favorites" would be parsed as an ID.
+  @Get('favorites/ids')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Serialize(FavoriteMentorIdsResponseDto)
+  @ApiOperation({ summary: 'Get IDs of your favorited active mentors' })
+  @ApiResponse({ status: 200, type: FavoriteMentorIdsResponseDto })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  favoriteIds(
+    @CurrentUser() userId: string,
+  ): Promise<FavoriteMentorIdsResponseDto> {
+    return this.favorites.findFavoriteIds(userId);
+  }
+
+  @Get('favorites')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Serialize(PaginatedMentorResponseDto)
+  @ApiOperation({
+    summary: 'List your favorited active mentors with filters and pagination',
+  })
+  @ApiResponse({ status: 200, type: PaginatedMentorResponseDto })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid search or pagination parameters',
+  })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  listFavorites(
+    @CurrentUser() userId: string,
+    @Query() query: MentorQueryDto,
+  ): Promise<PaginatedMentorResponseDto> {
+    return this.favorites.findAll(userId, query);
+  }
+
+  @Post(':id/favorite')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Serialize(FavoriteMentorStatusDto)
+  @ApiOperation({ summary: 'Add an active mentor to your favorites' })
+  @ApiResponse({ status: 200, type: FavoriteMentorStatusDto })
+  @ApiResponse({ status: 400, description: 'Invalid UUID or self-favorite' })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  @ApiResponse({ status: 404, description: 'Mentor not found or inactive' })
+  addFavorite(
+    @CurrentUser() userId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<FavoriteMentorStatusDto> {
+    return this.favorites.add(userId, id);
+  }
+
+  @Delete(':id/favorite')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Serialize(FavoriteMentorStatusDto)
+  @ApiOperation({ summary: 'Remove a mentor from your favorites' })
+  @ApiResponse({ status: 200, type: FavoriteMentorStatusDto })
+  @ApiResponse({ status: 400, description: 'Invalid UUID' })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  removeFavorite(
+    @CurrentUser() userId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<FavoriteMentorStatusDto> {
+    return this.favorites.remove(userId, id);
   }
 
   @Get()

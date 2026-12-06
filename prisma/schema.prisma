@@ -7,25 +7,27 @@ datasource db {
 }
 
 model User {
-  id           String         @id @default(uuid())
-  email        String         @unique
-  passwordHash String         @map("password_hash")
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
   name         String
-  avatarUrl    String?        @map("avatar_url")
+  avatarUrl    String?  @map("avatar_url")
   bio          String?
-  interests    String[]       @default([])
-  createdAt    DateTime       @default(now()) @map("created_at")
-  updatedAt    DateTime       @updatedAt @map("updated_at")
+  interests    String[] @default([])
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
-  passwordResetTokenHash String? @unique @map("password_reset_token_hash")
+  passwordResetTokenHash String?   @unique @map("password_reset_token_hash")
   passwordResetExpiresAt DateTime? @map("password_reset_expires_at")
 
   mentorProfile          MentorProfile?
-  conversationsInitiated Conversation[] @relation("UserConversation1")
-  conversationsReceived  Conversation[] @relation("UserConversation2")
-  messagesSent           Message[]      @relation("SentMessages")
-  meetingsAsParticipant1 Meeting[]      @relation("UserMeeting1")
-  meetingsAsParticipant2 Meeting[]      @relation("UserMeeting2")
+  conversationsInitiated Conversation[]      @relation("UserConversation1")
+  conversationsReceived  Conversation[]      @relation("UserConversation2")
+  messagesSent           Message[]           @relation("SentMessages")
+  meetingsAsParticipant1 Meeting[]           @relation("UserMeeting1")
+  meetingsAsParticipant2 Meeting[]           @relation("UserMeeting2")
+  sessionsAsMentee       MentorshipSession[] @relation("SessionMentee")
+  sessionsCancelled      MentorshipSession[] @relation("SessionCancelledBy")
 
   @@map("users")
 }
@@ -39,6 +41,8 @@ model MentorProfile {
   yearsOfExperience Int?     @map("years_of_experience")
   linkedinUrl       String?  @map("linkedin_url")
   isActive          Boolean  @default(true) @map("is_active")
+  /// IANA timezone the weekly availability is expressed in.
+  timezone          String   @default("UTC")
   /// Vector of headline + about + skills, used for semantic matching.
   embedding         Float[]  @default([])
   /// Model that produced `embedding`; a different model means it is stale.
@@ -46,8 +50,10 @@ model MentorProfile {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  experiences MentorExperience[]
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  experiences  MentorExperience[]
+  availability MentorAvailability[]
+  sessions     MentorshipSession[]
 
   @@map("mentor_profiles")
 }
@@ -136,10 +142,65 @@ model Meeting {
   createdAt        DateTime      @default(now()) @map("created_at")
   updatedAt        DateTime      @updatedAt @map("updated_at")
 
-  participant1 User @relation("UserMeeting1", fields: [participant1Id], references: [id], onDelete: Cascade)
-  participant2 User @relation("UserMeeting2", fields: [participant2Id], references: [id], onDelete: Cascade)
+  participant1 User               @relation("UserMeeting1", fields: [participant1Id], references: [id], onDelete: Cascade)
+  participant2 User               @relation("UserMeeting2", fields: [participant2Id], references: [id], onDelete: Cascade)
+  session      MentorshipSession?
 
   @@index([participant1Id])
   @@index([participant2Id])
   @@map("meetings")
+}
+
+/// One weekly recurring window, in the mentor profile's timezone.
+model MentorAvailability {
+  id              String   @id @default(uuid())
+  mentorProfileId String   @map("mentor_profile_id")
+  /// 0 = Sunday … 6 = Saturday
+  dayOfWeek       Int      @map("day_of_week")
+  /// Minutes after local midnight, 0–1439
+  startMinute     Int      @map("start_minute")
+  /// Minutes after local midnight, 1–1440
+  endMinute       Int      @map("end_minute")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  mentorProfile MentorProfile @relation(fields: [mentorProfileId], references: [id], onDelete: Cascade)
+
+  @@index([mentorProfileId])
+  @@map("mentor_availability")
+}
+
+enum SessionStatus {
+  PENDING
+  CONFIRMED
+  DECLINED
+  CANCELLED
+  EXPIRED
+  COMPLETED
+}
+
+model MentorshipSession {
+  id              String        @id @default(uuid())
+  mentorProfileId String        @map("mentor_profile_id")
+  menteeId        String        @map("mentee_id")
+  startAt         DateTime      @map("start_at")
+  endAt           DateTime      @map("end_at")
+  durationMinutes Int           @map("duration_minutes")
+  topic           String
+  notes           String?
+  status          SessionStatus @default(PENDING)
+  cancelledById   String?       @map("cancelled_by_id")
+  cancelledAt     DateTime?     @map("cancelled_at")
+  meetingId       String?       @unique @map("meeting_id")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  mentorProfile MentorProfile @relation(fields: [mentorProfileId], references: [id], onDelete: Cascade)
+  mentee        User          @relation("SessionMentee", fields: [menteeId], references: [id], onDelete: Cascade)
+  cancelledBy   User?         @relation("SessionCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  meeting       Meeting?      @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+
+  @@index([mentorProfileId, startAt])
+  @@index([menteeId, startAt])
+  @@index([status, startAt])
+  @@map("mentorship_sessions")
 }

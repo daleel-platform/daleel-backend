@@ -6,7 +6,9 @@ import { AppService } from './app.service.js';
 import { AppConfigModule } from './config/index.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { MeetingsModule } from './modules/meetings/meetings.module.js';
+import { MentorAvailabilityModule } from './modules/mentor-availability/mentor-availability.module.js';
 import { MessagingModule } from './modules/messaging/messaging.module.js';
+import { SessionsModule } from './modules/sessions/sessions.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
@@ -33,6 +35,8 @@ import { PrismaModule } from './prisma/prisma.module.js';
     MentorsModule,
     MessagingModule,
     MeetingsModule,
+    MentorAvailabilityModule,
+    SessionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

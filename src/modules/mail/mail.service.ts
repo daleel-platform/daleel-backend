@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MailerService } from '@nestjs-modules/mailer';
-import type { PasswordResetEmailContext } from './mail.types.js';
+import type {
+  PasswordResetEmailContext,
+  SessionUpdateEmailContext,
+} from './mail.types.js';
 import { ConfigService } from '@nestjs/config';
 
 @Injectable()
@@ -62,5 +65,33 @@ export class MailService {
     if (isDevelopment && !smtpConfigured) {
       this.logger.log(`Development reset email: ${result.message}`);
     }
+  }
+
+  async sendSessionUpdateEmail(
+    to: string,
+    subject: string,
+    context: SessionUpdateEmailContext,
+  ): Promise<void> {
+    const plainText = [
+      `Hello ${context.name},`,
+      '',
+      context.message,
+      '',
+      `Topic: ${context.topic}`,
+      `When: ${context.when}`,
+      '',
+      'You can see all your sessions under My Sessions in Daleel.',
+      '',
+      'Best regards,',
+      'The Daleel Team',
+    ].join('\n');
+
+    await this.mailerService.sendMail({
+      to,
+      subject: `${subject} – Daleel`,
+      template: 'session-update',
+      context,
+      text: plainText,
+    });
   }
 }

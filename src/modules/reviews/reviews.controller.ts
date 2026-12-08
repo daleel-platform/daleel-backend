@@ -50,7 +50,7 @@ export class ReviewsController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Mentor profile not found',
+    description: 'Mentor profile or reviewer not found',
   })
   @ApiResponse({
     status: 409,
@@ -86,6 +86,30 @@ export class ReviewsController {
     @Query() query: PaginationQueryDto,
   ): Promise<PaginatedReviewResponseDto> {
     return this.reviews.findAll(mentorId, query);
+  }
+
+  @Get('mentors/:mentorId/reviews/me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Serialize(ReviewResponseDto)
+  @ApiOperation({ summary: 'Get your own review for a mentor' })
+  @ApiResponse({
+    status: 200,
+    description: 'Own review or null if no review exists',
+    schema: {
+      nullable: true,
+      allOf: [{ $ref: '#/components/schemas/ReviewResponseDto' }],
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Authentication required',
+  })
+  findOwnReview(
+    @CurrentUser() userId: string,
+    @Param('mentorId', new ParseUUIDPipe()) mentorId: string,
+  ): Promise<ReviewResponseDto | null> {
+    return this.reviews.findOwnReview(userId, mentorId);
   }
 
   @Patch('reviews/:id')

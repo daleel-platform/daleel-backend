@@ -19,7 +19,12 @@ import {
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 interface Recommendation {
-  mentor: { id: string; user: Record<string, unknown> };
+  mentor: {
+    id: string;
+    averageRating: number | null;
+    reviewCount: number;
+    user: Record<string, unknown>;
+  };
   matchScore: number | null;
   matchedSkills: string[];
   rationale: string;
@@ -176,6 +181,8 @@ describe('Mentor recommendations (PostgreSQL e2e)', () => {
     expect(top.matchedSkills).toEqual([skillA.toUpperCase(), skillB]);
     expect(top.matchScore).toBeGreaterThan(second.matchScore ?? 100);
     expect(top.rationale).toContain('Shares 2 of your 2 interests');
+    expect(top.mentor.averageRating).toBeNull();
+    expect(top.mentor.reviewCount).toBe(0);
     expect(Object.keys(top.mentor.user).sort()).toEqual([
       'avatarUrl',
       'bio',
@@ -215,7 +222,94 @@ describe('Mentor recommendations (PostgreSQL e2e)', () => {
     for (const item of body.data.items) {
       expect(item.matchScore).toBeNull();
       expect(item.matchedSkills).toEqual([]);
+      expect(item.mentor).toEqual(
+        expect.objectContaining({
+          averageRating: null,
+          reviewCount: 0,
+        }),
+      );
     }
+  });
+
+  it('includes live averageRating and reviewCount and refreshes them after review changes', async () => {
+    const first = await request(app.getHttpServer())
+      .get(url)
+      .query({ limit: 50 })
+      .auth(menteeToken, { type: 'bearer' })
+      .expect(200);
+    const firstBody = first.body as RecommendationBody;
+    const beforePerfect = firstBody.data.items.find(
+      (item) => item.mentor.id === mentorIds.perfect,
+    );
+    expect(beforePerfect?.mentor.averageRating).toBeNull();
+    expect(beforePerfect?.mentor.reviewCount).toBe(0);
+
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/mentors/${mentorIds.perfect}/reviews`)
+      .auth(menteeToken, { type: 'bearer' })
+      .send({ rating: 5, comment: 'Great session' })
+      .expect(201);
+    const reviewId = (created.body as { data: { id: string } }).data.id;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/mentors/${mentorIds.perfect}/reviews`)
+      .auth(emptyMenteeToken, { type: 'bearer' })
+      .send({ rating: 3 })
+      .expect(201);
+
+    const afterCreate = await request(app.getHttpServer())
+      .get(url)
+      .query({ limit: 50 })
+      .auth(menteeToken, { type: 'bearer' })
+      .expect(200);
+    const afterCreateBody = afterCreate.body as RecommendationBody;
+    expect(afterCreateBody.data.items.map((item) => item.mentor.id)).toEqual(
+      firstBody.data.items.map((item) => item.mentor.id),
+    );
+    const createdPerfect = afterCreateBody.data.items.find(
+      (item) => item.mentor.id === mentorIds.perfect,
+    );
+    const createdPartial = afterCreateBody.data.items.find(
+      (item) => item.mentor.id === mentorIds.partial,
+    );
+    expect(createdPerfect?.mentor.averageRating).toBe(4);
+    expect(createdPerfect?.mentor.reviewCount).toBe(2);
+    expect(createdPerfect?.matchScore).toBe(beforePerfect?.matchScore);
+    expect(createdPartial?.mentor.averageRating).toBeNull();
+    expect(createdPartial?.mentor.reviewCount).toBe(0);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/reviews/${reviewId}`)
+      .auth(menteeToken, { type: 'bearer' })
+      .send({ rating: 4 })
+      .expect(200);
+
+    const afterUpdate = await request(app.getHttpServer())
+      .get(url)
+      .query({ limit: 50 })
+      .auth(menteeToken, { type: 'bearer' })
+      .expect(200);
+    const updatedPerfect = (
+      afterUpdate.body as RecommendationBody
+    ).data.items.find((item) => item.mentor.id === mentorIds.perfect);
+    expect(updatedPerfect?.mentor.averageRating).toBe(3.5);
+    expect(updatedPerfect?.mentor.reviewCount).toBe(2);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/reviews/${reviewId}`)
+      .auth(menteeToken, { type: 'bearer' })
+      .expect(204);
+
+    const afterDelete = await request(app.getHttpServer())
+      .get(url)
+      .query({ limit: 50 })
+      .auth(menteeToken, { type: 'bearer' })
+      .expect(200);
+    const deletedPerfect = (
+      afterDelete.body as RecommendationBody
+    ).data.items.find((item) => item.mentor.id === mentorIds.perfect);
+    expect(deletedPerfect?.mentor.averageRating).toBe(3);
+    expect(deletedPerfect?.mentor.reviewCount).toBe(1);
   });
   it('stores a vector when a profile is saved and uses it to rank by meaning', async () => {
     const designer = await createUser('designer', []);

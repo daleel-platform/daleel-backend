@@ -6,7 +6,7 @@ import type { Cache } from 'cache-manager';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
-import { PUBLIC_USER } from './mentors.service.js';
+import { MentorsService, PUBLIC_USER } from './mentors.service.js';
 import { MentorEmbeddingService } from './mentor-embedding.service.js';
 import {
   buildRationale,
@@ -46,6 +46,7 @@ export class MentorMatchingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly users: UsersService,
+    private readonly mentors: MentorsService,
     @Inject(CACHE_MANAGER) private readonly cache: Cache,
     private readonly embeddings: MentorEmbeddingService,
     config: ConfigService,
@@ -69,7 +70,7 @@ export class MentorMatchingService {
     )}`;
     const cached =
       await this.cache.get<MentorRecommendationResponseDto>(cacheKey);
-    if (cached) return cached;
+    if (cached) return this.withRatings(cached);
 
     // Sorted by experience so that ties (and the fallback) favour seniority.
     const mentors = await this.prisma.mentorProfile.findMany({
@@ -86,7 +87,7 @@ export class MentorMatchingService {
     if (interests.length === 0) {
       const result = this.fallback(mentors, limit);
       await this.cache.set(cacheKey, result, this.resultTtlMs);
-      return result;
+      return this.withRatings(result);
     }
 
     // Only the mentee is embedded here; mentor vectors were stored when
@@ -131,7 +132,26 @@ export class MentorMatchingService {
     // request retries the AI instead of serving skill-only scores for an hour.
     if (menteeVector !== null || model === null)
       await this.cache.set(cacheKey, result, this.resultTtlMs);
-    return result;
+    return this.withRatings(result);
+  }
+
+  private async withRatings(
+    response: MentorRecommendationResponseDto,
+  ): Promise<MentorRecommendationResponseDto> {
+    if (response.items.length === 0) return response;
+    const mentorsWithRatings = await this.mentors.attachRatings(
+      response.items.map((item) => item.mentor),
+    );
+    return {
+      isFallback: response.isFallback,
+      semanticScoring: response.semanticScoring,
+      items: response.items.map((item, index) => ({
+        mentor: mentorsWithRatings[index],
+        matchScore: item.matchScore,
+        matchedSkills: item.matchedSkills,
+        rationale: item.rationale,
+      })),
+    };
   }
 
   private fallback(

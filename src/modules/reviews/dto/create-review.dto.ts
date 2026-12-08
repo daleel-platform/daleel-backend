@@ -1,5 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class CreateReviewDto {
   @ApiProperty({
@@ -16,8 +24,15 @@ export class CreateReviewDto {
   @ApiPropertyOptional({
     description: 'Written review about the mentor',
     example: 'The mentor was very helpful.',
+    maxLength: 1000,
+    nullable: true,
+    type: String,
   })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
   @IsOptional()
   @IsString()
-  comment?: string;
+  @MaxLength(1000)
+  comment?: string | null;
 }

@@ -11,6 +11,7 @@ import { PaginationMetaDto } from '../../common/pagination/pagination-meta.dto.j
 import { CreateReviewDto } from './dto/create-review.dto.js';
 import { UpdateReviewDto } from './dto/update-review.dto.js';
 import { ReviewResponseDto } from './dto/review-response.dto.js';
+import { UsersService } from '../users/users.service.js';
 
 const REVIEW_PUBLIC_INCLUDE = {
   reviewer: {
@@ -24,13 +25,17 @@ const REVIEW_PUBLIC_INCLUDE = {
 
 @Injectable()
 export class ReviewsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly users: UsersService,
+  ) {}
 
   async create(
     reviewerId: string,
     mentorProfileId: string,
     dto: CreateReviewDto,
   ): Promise<ReviewResponseDto> {
+    await this.users.findById(reviewerId);
     const mentor = await this.prisma.mentorProfile.findUnique({
       where: {
         id: mentorProfileId,
@@ -119,6 +124,21 @@ export class ReviewsService {
       items,
       meta: PaginationMetaDto.create(totalItems, items.length, query),
     };
+  }
+  async findOwnReview(
+    reviewerId: string,
+    mentorProfileId: string,
+  ): Promise<ReviewResponseDto | null> {
+    return this.prisma.review.findFirst({
+      where: {
+        reviewerId,
+        mentorProfileId,
+        mentorProfile: {
+          isActive: true,
+        },
+      },
+      include: REVIEW_PUBLIC_INCLUDE,
+    });
   }
 
   async update(

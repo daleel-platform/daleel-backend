@@ -208,23 +208,31 @@ export class MentorsService {
       ],
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    const ratingStats =
-      items.length > 0
-        ? await this.prisma.review.groupBy({
-            by: ['mentorProfileId'],
-            where: {
-              mentorProfileId: {
-                in: items.map((mentor) => mentor.id),
-              },
-            },
-            _avg: { rating: true },
-            _count: { rating: true },
-          })
-        : [];
+    const mentorsWithRatings = await this.attachRatings(items);
+    return {
+      items: mentorsWithRatings,
+      meta: PaginationMetaDto.create(totalItems, items.length, query),
+    };
+  }
+
+  async attachRatings<T extends { id: string }>(
+    mentors: readonly T[],
+  ): Promise<Array<T & { averageRating: number | null; reviewCount: number }>> {
+    if (mentors.length === 0) return [];
+    const ratingStats = await this.prisma.review.groupBy({
+      by: ['mentorProfileId'],
+      where: {
+        mentorProfileId: {
+          in: mentors.map((mentor) => mentor.id),
+        },
+      },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
     const statsByMentor = new Map(
       ratingStats.map((stats) => [stats.mentorProfileId, stats]),
     );
-    const mentorsWithRatings = items.map((mentor) => {
+    return mentors.map((mentor) => {
       const stats = statsByMentor.get(mentor.id);
       return {
         ...mentor,
@@ -232,9 +240,5 @@ export class MentorsService {
         reviewCount: stats?._count.rating ?? 0,
       };
     });
-    return {
-      items: mentorsWithRatings,
-      meta: PaginationMetaDto.create(totalItems, items.length, query),
-    };
   }
 }

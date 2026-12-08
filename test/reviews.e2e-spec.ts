@@ -140,6 +140,7 @@ describe('Reviews (PostgreSQL e2e)', () => {
       { rating: null },
       { rating: 5, comment: 123 },
       { rating: 5, reviewerId: ids[0] },
+      { rating: 5, comment: 'a'.repeat(1001) },
     ]) {
       await request(app.getHttpServer())
         .post(mentorReviewsPath())
@@ -186,7 +187,14 @@ describe('Reviews (PostgreSQL e2e)', () => {
         .expect(400);
     }
   });
+  it('returns null when the user has not reviewed the mentor', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`${mentorReviewsPath()}/me`)
+      .auth(tokens[1], { type: 'bearer' })
+      .expect(200);
 
+    expect(response.body.data).toBeNull();
+  });
   it('creates, lists, updates and deletes reviews with correct rating statistics', async () => {
     const initial = await request(app.getHttpServer())
       .get(`${mentorsBase}/${mentorId}`)
@@ -202,12 +210,20 @@ describe('Reviews (PostgreSQL e2e)', () => {
       .auth(tokens[1], { type: 'bearer' })
       .send({
         rating: 5,
-        comment: 'Very helpful mentor',
+        comment: '   Very helpful mentor   ',
       })
       .expect(201);
 
     const reviewId: string = created.body.data.id;
+    const ownReview = await request(app.getHttpServer())
+      .get(`${mentorReviewsPath()}/me`)
+      .auth(tokens[1], { type: 'bearer' })
+      .expect(200);
 
+    expect(ownReview.body.data).toMatchObject({
+      id: reviewId,
+      rating: 5,
+    });
     expect(created.body.data).toMatchObject({
       rating: 5,
       comment: 'Very helpful mentor',
@@ -313,6 +329,23 @@ describe('Reviews (PostgreSQL e2e)', () => {
       rating: 4,
       comment: 'Updated review',
     });
+    const cleared = await request(app.getHttpServer())
+      .patch(`${reviewsBase}/${reviewId}`)
+      .auth(tokens[1], { type: 'bearer' })
+      .send({ comment: null })
+      .expect(200);
+
+    expect(cleared.body.data).toMatchObject({
+      rating: 4,
+      comment: null,
+    });
+    const whitespace = await request(app.getHttpServer())
+      .patch(`${reviewsBase}/${reviewId}`)
+      .auth(tokens[1], { type: 'bearer' })
+      .send({ comment: '   ' })
+      .expect(200);
+
+    expect(whitespace.body.data.comment).toBeNull();
 
     const updatedProfile = await request(app.getHttpServer())
       .get(`${mentorsBase}/${mentorId}`)

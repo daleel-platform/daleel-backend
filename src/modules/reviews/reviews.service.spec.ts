@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { PaginationQueryDto } from '../../common/pagination/pagination-query.dto.js';
 import { ReviewsService } from './reviews.service.js';
+import { NotFoundException } from '@nestjs/common';
+import { UsersService } from '../users/users.service.js';
 
 const error = (code: string): Prisma.PrismaClientKnownRequestError =>
   new Prisma.PrismaClientKnownRequestError('Database error', {
@@ -35,10 +37,15 @@ describe('ReviewsService', () => {
 
   const reviews = {
     create: vi.fn(),
+    findFirst: vi.fn(),
     findMany: vi.fn(),
     count: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+  };
+
+  const users = {
+    findById: vi.fn(),
   };
 
   const prisma = {
@@ -50,8 +57,16 @@ describe('ReviewsService', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
 
+    users.findById.mockResolvedValue({
+      id: 'reviewer-id',
+    });
+
     const module = await Test.createTestingModule({
-      providers: [ReviewsService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        ReviewsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: UsersService, useValue: users },
+      ],
     }).compile();
 
     service = module.get(ReviewsService);
@@ -156,6 +171,16 @@ describe('ReviewsService', () => {
   });
 
   describe('findAll', () => {
+    it('rejects reviews from deleted users', async () => {
+      users.findById.mockRejectedValue(new NotFoundException('User not found'));
+
+      await expect(
+        service.create('reviewer-id', 'mentor-id', { rating: 5 }),
+      ).rejects.toMatchObject({ status: 404 });
+
+      expect(reviews.create).not.toHaveBeenCalled();
+    });
+
     it('returns paginated reviews for an active mentor', async () => {
       mentorProfile.findUnique.mockResolvedValue({
         id: 'mentor-id',
@@ -236,7 +261,62 @@ describe('ReviewsService', () => {
     });
   });
 
+  describe('findOwnReview', () => {
+    it('returns the current user review for a mentor', async () => {
+      reviews.findFirst.mockResolvedValue(review);
+
+      const result = await service.findOwnReview('reviewer-id', 'mentor-id');
+
+      expect(result).toEqual(review);
+
+      expect(reviews.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            reviewerId: 'reviewer-id',
+            mentorProfileId: 'mentor-id',
+            mentorProfile: {
+              isActive: true,
+            },
+          },
+        }),
+      );
+    });
+
+    it('returns null when the user has not reviewed the mentor', async () => {
+      reviews.findFirst.mockResolvedValue(null);
+
+      const result = await service.findOwnReview('reviewer-id', 'mentor-id');
+
+      expect(result).toBeNull();
+    });
+  });
+
   describe('update', () => {
+    it('allows reviewers to clear their comment', async () => {
+      reviews.update.mockResolvedValue({
+        ...review,
+        comment: null,
+      });
+
+      const result = await service.update('reviewer-id', 'review-id', {
+        comment: null,
+      });
+
+      expect(result.comment).toBeNull();
+
+      expect(reviews.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'review-id',
+            reviewerId: 'reviewer-id',
+          },
+          data: {
+            rating: undefined,
+            comment: null,
+          },
+        }),
+      );
+    });
     it('allows reviewers to update their own reviews', async () => {
       const dto = {
         rating: 4,

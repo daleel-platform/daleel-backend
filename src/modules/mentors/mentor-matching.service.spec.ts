@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
 import { MentorEmbeddingService } from './mentor-embedding.service.js';
 import { MentorMatchingService } from './mentor-matching.service.js';
+import { MentorsService } from './mentors.service.js';
 import {
   buildRationale,
   combineScores,
@@ -75,6 +76,7 @@ describe('MentorMatchingService', () => {
   const mentorProfile = { findMany: vi.fn() };
   const prisma = { mentorProfile };
   const users = { findById: vi.fn() };
+  const mentorsService = { attachRatings: vi.fn() };
   const store = new Map<string, unknown>();
   const cache = {
     get: vi.fn((key: string) => Promise.resolve(store.get(key))),
@@ -118,11 +120,22 @@ describe('MentorMatchingService', () => {
     store.clear();
     embeddings.model = null;
     embeddings.embedMentee.mockResolvedValue(null);
+    mentorsService.attachRatings.mockImplementation(
+      (list: ReadonlyArray<{ id: string }>) =>
+        Promise.resolve(
+          list.map((item) => ({
+            ...item,
+            averageRating: null,
+            reviewCount: 0,
+          })),
+        ),
+    );
     const module = await Test.createTestingModule({
       providers: [
         MentorMatchingService,
         { provide: PrismaService, useValue: prisma },
         { provide: UsersService, useValue: users },
+        { provide: MentorsService, useValue: mentorsService },
         { provide: CACHE_MANAGER, useValue: cache },
         { provide: MentorEmbeddingService, useValue: embeddings },
         { provide: ConfigService, useValue: config },
@@ -179,6 +192,50 @@ describe('MentorMatchingService', () => {
     store.clear();
     mentorProfile.findMany.mockResolvedValue([]);
     expect((await service.recommend('mentee', 10)).items).toEqual([]);
+    expect(mentorsService.attachRatings).toHaveBeenCalledTimes(1);
+  });
+
+  it('attaches ratings without altering order and refreshes them on cache hits', async () => {
+    users.findById.mockResolvedValue(mentee(['React']));
+    mentorProfile.findMany.mockResolvedValue([
+      mentor('a', ['React'], 2),
+      mentor('b', ['Go'], 5),
+    ]);
+    mentorsService.attachRatings.mockResolvedValueOnce([
+      { ...mentor('a', ['React'], 2), averageRating: 4.5, reviewCount: 2 },
+      { ...mentor('b', ['Go'], 5), averageRating: null, reviewCount: 0 },
+    ]);
+
+    const first = await service.recommend('mentee', 10);
+    expect(first.items.map((i) => i.mentor.id)).toEqual(['a', 'b']);
+    expect(first.items[0].mentor).toMatchObject({
+      id: 'a',
+      averageRating: 4.5,
+      reviewCount: 2,
+    });
+    expect(first.items[1].mentor).toMatchObject({
+      id: 'b',
+      averageRating: null,
+      reviewCount: 0,
+    });
+
+    mentorsService.attachRatings.mockResolvedValueOnce([
+      { ...mentor('a', ['React'], 2), averageRating: 3.5, reviewCount: 3 },
+      { ...mentor('b', ['Go'], 5), averageRating: 5, reviewCount: 1 },
+    ]);
+
+    const second = await service.recommend('mentee', 10);
+    expect(mentorProfile.findMany).toHaveBeenCalledTimes(1);
+    expect(second.items[0].mentor).toMatchObject({
+      id: 'a',
+      averageRating: 3.5,
+      reviewCount: 3,
+    });
+    expect(second.items[1].mentor).toMatchObject({
+      id: 'b',
+      averageRating: 5,
+      reviewCount: 1,
+    });
   });
 
   it('falls back to experienced mentors when the mentee has no interests', async () => {

@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose, Type } from 'class-transformer';
 import { PaginatedResponseDto } from '../../../common/pagination/paginated-response.dto.js';
 
@@ -32,10 +32,30 @@ export class MentorResponseDto {
   @Expose() @ApiProperty() isActive: boolean;
   @Expose() @ApiProperty() createdAt: Date;
   @Expose() @ApiProperty() updatedAt: Date;
+
+  @Expose()
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 1,
+    maximum: 5,
+    example: 4.5,
+  })
+  averageRating?: number | null;
+
+  @Expose()
+  @ApiPropertyOptional({
+    type: Number,
+    minimum: 0,
+    example: 12,
+  })
+  reviewCount?: number;
+
   @Expose()
   @Type(() => MentorPublicUserDto)
   @ApiProperty({ type: MentorPublicUserDto })
   user: MentorPublicUserDto;
+
   @Expose()
   @Type(() => MentorExperienceResponseDto)
   @ApiProperty({ type: [MentorExperienceResponseDto], required: false })

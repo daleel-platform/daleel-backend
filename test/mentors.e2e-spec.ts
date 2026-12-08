@@ -170,7 +170,11 @@ describe('Mentors (PostgreSQL e2e)', () => {
     const response = await request(app.getHttpServer())
       .get(base + '/' + mentorId)
       .expect(200);
-    expect(response.body.data).toEqual(data);
+    expect(response.body.data).toEqual({
+      ...data,
+      averageRating: null,
+      reviewCount: 0,
+    });
   });
   it('restricts updates to the current user and returns 404 for missing profiles', async () => {
     await request(app.getHttpServer())

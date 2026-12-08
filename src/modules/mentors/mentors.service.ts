@@ -157,13 +157,26 @@ export class MentorsService {
       omit: NO_EMBEDDING,
     });
     if (!mentor) throw new NotFoundException('Mentor profile not found');
-    return mentor;
+
+    const stats = await this.prisma.review.aggregate({
+      where: { mentorProfileId: id },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
+
+    return {
+      ...mentor,
+      averageRating: stats._avg.rating,
+      reviewCount: stats._count.rating,
+    };
   }
 
   async findAll(query: MentorQueryDto): Promise<PaginatedMentorResponseDto> {
     const skip = (query.page - 1) * query.limit;
+
     if (!Number.isSafeInteger(skip))
       throw new BadRequestException('Page offset is too large');
+
     const where: Prisma.MentorProfileWhereInput = {
       isActive: true,
       ...(query.skills?.length ? { skills: { hasSome: query.skills } } : {}),
@@ -195,9 +208,37 @@ export class MentorsService {
       ],
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+    const mentorsWithRatings = await this.attachRatings(items);
     return {
-      items,
+      items: mentorsWithRatings,
       meta: PaginationMetaDto.create(totalItems, items.length, query),
     };
+  }
+
+  async attachRatings<T extends { id: string }>(
+    mentors: readonly T[],
+  ): Promise<Array<T & { averageRating: number | null; reviewCount: number }>> {
+    if (mentors.length === 0) return [];
+    const ratingStats = await this.prisma.review.groupBy({
+      by: ['mentorProfileId'],
+      where: {
+        mentorProfileId: {
+          in: mentors.map((mentor) => mentor.id),
+        },
+      },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
+    const statsByMentor = new Map(
+      ratingStats.map((stats) => [stats.mentorProfileId, stats]),
+    );
+    return mentors.map((mentor) => {
+      const stats = statsByMentor.get(mentor.id);
+      return {
+        ...mentor,
+        averageRating: stats?._avg.rating ?? null,
+        reviewCount: stats?._count.rating ?? 0,
+      };
+    });
   }
 }

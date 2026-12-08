@@ -21,6 +21,12 @@ export enum Environment {
   Test = 'test',
 }
 
+function hasAnyLiveKitEnv(env: EnvironmentVariables): boolean {
+  return [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET].some(
+    (value) => value !== undefined,
+  );
+}
+
 export class EnvironmentVariables {
   @ValidateIf((env: EnvironmentVariables) =>
     [
@@ -155,6 +161,25 @@ export class EnvironmentVariables {
   @Min(60)
   @Max(86400)
   RECOMMENDATIONS_CACHE_TTL: number = 3600;
+
+  @ValidateIf(hasAnyLiveKitEnv)
+  @IsNotEmpty()
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['ws', 'wss', 'http', 'https'],
+  })
+  LIVEKIT_URL?: string;
+
+  @ValidateIf(hasAnyLiveKitEnv)
+  @IsString()
+  @IsNotEmpty()
+  LIVEKIT_API_KEY?: string;
+
+  @ValidateIf(hasAnyLiveKitEnv)
+  @IsString()
+  @IsNotEmpty()
+  LIVEKIT_API_SECRET?: string;
 }
 
 export function validate(
@@ -194,6 +219,22 @@ export function validate(
 
   if (validatedConfig.NODE_ENV === Environment.Production && !smtpConfigured) {
     throw new Error('SMTP configuration is required in production');
+  }
+
+  const livekitValues = [
+    validatedConfig.LIVEKIT_URL,
+    validatedConfig.LIVEKIT_API_KEY,
+    validatedConfig.LIVEKIT_API_SECRET,
+  ];
+  const livekitConfigured = livekitValues.every(
+    (value) => value !== undefined && value !== null && value !== '',
+  );
+
+  if (
+    validatedConfig.NODE_ENV === Environment.Production &&
+    !livekitConfigured
+  ) {
+    throw new Error('LiveKit configuration is required in production');
   }
 
   validatedConfig.EMBEDDINGS_ENABLED ??=

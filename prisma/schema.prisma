@@ -25,6 +25,8 @@ model User {
   conversationsReceived  Conversation[] @relation("UserConversation2")
   messagesSent           Message[]      @relation("SentMessages")
   reviewsWritten         Review[]
+  meetingsAsParticipant1 Meeting[]      @relation("UserMeeting1")
+  meetingsAsParticipant2 Meeting[]      @relation("UserMeeting2")
 
   @@map("users")
 }
@@ -132,4 +134,31 @@ model Review {
   @@unique([reviewerId, mentorProfileId])
   @@index([mentorProfileId])
   @@map("reviews")
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  ACTIVE
+  CANCELLED
+}
+
+model Meeting {
+  id               String        @id @default(uuid())
+  roomName         String        @unique @map("room_name")
+  participant1Id   String        @map("participant_1_id")
+  participant2Id   String        @map("participant_2_id")
+  status           MeetingStatus @default(SCHEDULED)
+  scheduledStartAt DateTime?     @map("scheduled_start_at")
+  scheduledEndAt   DateTime?     @map("scheduled_end_at")
+  startedAt        DateTime?     @map("started_at")
+  endedAt          DateTime?     @map("ended_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  participant1 User @relation("UserMeeting1", fields: [participant1Id], references: [id], onDelete: Cascade)
+  participant2 User @relation("UserMeeting2", fields: [participant2Id], references: [id], onDelete: Cascade)
+
+  @@index([participant1Id])
+  @@index([participant2Id])
+  @@map("meetings")
 }

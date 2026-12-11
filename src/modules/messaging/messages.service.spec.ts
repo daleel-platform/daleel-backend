@@ -262,6 +262,11 @@ describe('MessagesService', () => {
         content: 'New content',
       });
 
+      expect(emitToUsers).toHaveBeenCalledExactlyOnceWith(
+        [userAId, userBId],
+        'messageUpdated',
+        result,
+      );
       expect(result.content).toBe('New content');
       expect(result.isEdited).toBe(true);
     });
@@ -376,6 +381,11 @@ describe('MessagesService', () => {
 
       const result = await service.deleteMessage(userAId, { messageId });
 
+      expect(emitToUsers).toHaveBeenCalledExactlyOnceWith(
+        [userAId, userBId],
+        'messageDeleted',
+        { messageId, conversationId, isDeleted: true },
+      );
       expect(result.isDeleted).toBe(true);
       expect(result.content).toBe(DELETED_MESSAGE_PLACEHOLDER);
       expect(storageService.deleteFile).not.toHaveBeenCalled();

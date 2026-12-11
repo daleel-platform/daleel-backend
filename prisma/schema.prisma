@@ -67,8 +67,8 @@ model MentorExperience {
 }
 
 model Conversation {
-  participant1LastReadAt DateTime? @map("participant1_last_read_at")
-  participant2LastReadAt DateTime? @map("participant2_last_read_at")
+  participant1LastReadAt DateTime? @map("participant_1_last_read_at")
+  participant2LastReadAt DateTime? @map("participant_2_last_read_at")
   id             String    @id @default(uuid())
   participant1Id String    @map("participant_1_id")
   participant2Id String    @map("participant_2_id")

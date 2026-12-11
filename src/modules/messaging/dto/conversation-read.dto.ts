@@ -1,5 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Expose } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsUUID } from 'class-validator';
 
 export class MarkConversationReadDto {
@@ -11,20 +10,4 @@ export class MarkConversationReadDto {
   @IsOptional()
   @IsUUID()
   lastMessageId?: string;
-}
-
-export class ConversationReadResponseDto {
-  @ApiProperty()
-  @Expose()
-  conversationId!: string;
-
-  @ApiProperty()
-  @Expose()
-  readAt!: Date;
-}
-
-export class UnreadCountResponseDto {
-  @ApiProperty({ minimum: 0 })
-  @Expose()
-  totalUnread!: number;
 }

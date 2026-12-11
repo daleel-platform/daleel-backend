@@ -9,7 +9,7 @@ import { RealtimeService } from '../realtime/realtime.service.js';
 import {
   ConversationReadResponseDto,
   UnreadCountResponseDto,
-} from './dto/conversation-read.dto.js';
+} from './dto/conversation-read-response.dto.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { ConversationResponseDto } from './dto/conversation-response.dto.js';
@@ -149,9 +149,9 @@ export class ConversationsService {
       WHERE (c.participant_1_id = ${userId} OR c.participant_2_id = ${userId})
         AND m.sender_id <> ${userId} AND m.deleted_at IS NULL
         AND (CASE WHEN c.participant_1_id = ${userId}
-          THEN c.participant1_last_read_at ELSE c.participant2_last_read_at END IS NULL
+          THEN c.participant_1_last_read_at ELSE c.participant_2_last_read_at END IS NULL
           OR m.created_at > CASE WHEN c.participant_1_id = ${userId}
-          THEN c.participant1_last_read_at ELSE c.participant2_last_read_at END)
+          THEN c.participant_1_last_read_at ELSE c.participant_2_last_read_at END)
       GROUP BY c.id
     `);
     return new Map(rows.map((row) => [row.id, row.count]));
@@ -185,8 +185,8 @@ export class ConversationsService {
     }
     const column =
       conversation.participant1Id === userId
-        ? Prisma.sql`participant1_last_read_at`
-        : Prisma.sql`participant2_last_read_at`;
+        ? Prisma.sql`participant_1_last_read_at`
+        : Prisma.sql`participant_2_last_read_at`;
     // GREATEST is evaluated under the row lock, so concurrent requests cannot regress state.
     const [updated] = await this.prisma.$queryRaw<
       { readAt: Date }[]

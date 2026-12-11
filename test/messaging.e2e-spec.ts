@@ -315,6 +315,17 @@ describe('Messaging (e2e)', () => {
       });
     });
 
+    it('marks a conversation as read without a request body', async () => {
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/conversations/${conversationId}/read`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .expect(200);
+      expect(response.body.data).toEqual({
+        conversationId,
+        readAt: expect.any(String),
+      });
+    });
+
     it('synchronizes read state to the readers tabs without leaking it to the other participant', async () => {
       const clients = [user1Token, user1Token, user2Token].map((token) =>
         io(baseUrl, {

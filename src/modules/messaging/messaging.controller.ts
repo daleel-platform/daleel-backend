@@ -23,11 +23,11 @@ import { ConversationResponseDto } from './dto/conversation-response.dto.js';
 import { CreateConversationDto } from './dto/create-conversation.dto.js';
 import { MessageQueryDto } from './dto/message-query.dto.js';
 import { PaginatedMessagesResponseDto } from './dto/paginated-messages-response.dto.js';
+import { MarkConversationReadDto } from './dto/conversation-read.dto.js';
 import {
-  MarkConversationReadDto,
   ConversationReadResponseDto,
   UnreadCountResponseDto,
-} from './dto/conversation-read.dto.js';
+} from './dto/conversation-read-response.dto.js';
 import { MessagesService } from './messages.service.js';
 
 @ApiTags('Conversations')
@@ -108,7 +108,7 @@ export class MessagingController {
   markAsRead(
     @CurrentUser() userId: string,
     @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() dto: MarkConversationReadDto,
+    @Body() dto: MarkConversationReadDto = {},
   ): Promise<ConversationReadResponseDto> {
     return this.conversationsService.markAsRead(userId, id, dto.lastMessageId);
   }

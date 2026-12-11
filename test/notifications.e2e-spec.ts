@@ -191,6 +191,32 @@ describe('Notifications (database and HTTP integration)', () => {
       ).body,
     ).toEqual({ unreadCount: 0 });
   });
+  it('returns the persisted UTC read time for individual and bulk reads', async () => {
+    const first = await notify();
+    const second = await notify();
+    const databaseTime = async () => {
+      const [row] = await prisma.$queryRaw<
+        { now: Date }[]
+      >`SELECT (statement_timestamp() AT TIME ZONE 'UTC')::timestamp(3) AS now`;
+      return row.now.getTime();
+    };
+    const before = await databaseTime();
+    const single = await notifications.read(userId, first.id);
+    const bulk = await notifications.readAll(userId);
+    const after = await databaseTime();
+
+    for (const [id, readAt] of [
+      [first.id, single.readAt],
+      [second.id, bulk.readAt],
+    ] as const) {
+      const saved = await prisma.notification.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(saved.readAt).toEqual(readAt);
+      expect(readAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(readAt.getTime()).toBeLessThanOrEqual(after);
+    }
+  });
   it('read-all leaves other users and subsequently created notifications unread', async () => {
     await notify();
     await notify(otherId);

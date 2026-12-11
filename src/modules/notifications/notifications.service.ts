@@ -123,7 +123,7 @@ export class NotificationsService {
   async read(userId: string, id: string): Promise<NotificationReadDto> {
     // COALESCE under the row lock preserves the first read time under concurrent requests.
     const [row] = await this.prisma.$queryRaw<{ readAt: Date }[]>(Prisma.sql`
-      UPDATE notifications SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP)
+      UPDATE notifications SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
       WHERE id = ${id} AND user_id = ${userId} RETURNING read_at AS "readAt"
     `);
     if (!row) throw new NotFoundException('Notification not found');
@@ -134,11 +134,12 @@ export class NotificationsService {
 
   async readAll(userId: string): Promise<NotificationsReadAllDto> {
     // One statement defines the operation's snapshot: later inserts stay unread.
+    const utcReadAt = Prisma.sql`(statement_timestamp() AT TIME ZONE 'UTC')::timestamp(3)`;
     const [result] = await this.prisma.$queryRaw<{ readAt: Date }[]>(Prisma.sql`
       WITH updated AS (
-        UPDATE notifications SET read_at = statement_timestamp()
+        UPDATE notifications SET read_at = ${utcReadAt}
         WHERE user_id = ${userId} AND read_at IS NULL RETURNING id
-      ) SELECT statement_timestamp() AS "readAt"
+      ) SELECT ${utcReadAt} AS "readAt"
     `);
     this.emit(userId, 'notificationsReadAll', result);
     return result;

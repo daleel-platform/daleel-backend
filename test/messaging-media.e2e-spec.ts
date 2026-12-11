@@ -372,15 +372,6 @@ describe('Messaging Media Attachments (e2e)', () => {
         new Promise<void>((resolve) => client2.on('connect', resolve)),
       ]);
 
-      await Promise.all([
-        new Promise<void>((resolve) =>
-          client1.emit('joinConversation', { conversationId }, () => resolve()),
-        ),
-        new Promise<void>((resolve) =>
-          client2.emit('joinConversation', { conversationId }, () => resolve()),
-        ),
-      ]);
-
       try {
         // 1. User1 uploads PNG with caption -> User2 receives 'messageCreated'
         const imageBroadcastPromise = new Promise<{

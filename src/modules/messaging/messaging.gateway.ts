@@ -11,16 +11,16 @@ import {
   MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
   WsException,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { ConversationsService } from './conversations.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import { DeleteMessageDto } from './dto/delete-message.dto.js';
 import { EditMessageDto } from './dto/edit-message.dto.js';
-import { JoinConversationDto } from './dto/join-conversation.dto.js';
 import { MessageResponseDto } from './dto/message-response.dto.js';
 import { ReplyMessageDto } from './dto/reply-message.dto.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
@@ -50,17 +50,26 @@ const gatewayCorsOrigin = corsOriginEnv
   }),
 )
 export class MessagingGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit
 {
   @WebSocketServer()
   server!: Server;
 
   constructor(
-    private readonly conversationsService: ConversationsService,
+    private readonly realtime: RealtimeService,
     private readonly messagesService: MessagesService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {}
+
+  private readonly expiryTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
+
+  afterInit(server: Server): void {
+    this.realtime.initialize(server);
+  }
 
   /**
    * Validates JWT token on initial handshake. Rejects unauthenticated connections immediately.
@@ -87,7 +96,9 @@ export class MessagingGateway
         typeof payload !== 'object' ||
         payload === null ||
         typeof payload.sub !== 'string' ||
-        payload.sub.length === 0
+        payload.sub.length === 0 ||
+        typeof payload.exp !== 'number' ||
+        payload.exp * 1000 <= Date.now()
       ) {
         client.emit('error', {
           status: 'error',
@@ -98,7 +109,25 @@ export class MessagingGateway
         return;
       }
 
+      if (!client.connected) return;
       client.data = { ...client.data, user: { id: payload.sub } };
+      await client.join(`user:${payload.sub}`);
+      if (!client.connected) return;
+      const expire = () => {
+        const remaining = (payload.exp as number) * 1000 - Date.now();
+        if (remaining > 0) {
+          const timer = setTimeout(expire, Math.min(remaining, 2_147_483_647));
+          timer.unref();
+          this.expiryTimers.set(client.id, timer);
+          return;
+        }
+        client.emit('error', {
+          statusCode: 401,
+          message: 'Access token expired',
+        });
+        client.disconnect(true);
+      };
+      expire();
     } catch {
       client.emit('error', {
         status: 'error',
@@ -109,43 +138,11 @@ export class MessagingGateway
     }
   }
 
-  handleDisconnect(_client: Socket): void {
-    // Sockets automatically leave rooms on disconnect
+  handleDisconnect(client: Socket): void {
+    clearTimeout(this.expiryTimers.get(client.id));
+    this.expiryTimers.delete(client.id);
   }
 
-  /**
-   * Joins client to the conversation room after verifying participant access.
-   */
-  @SubscribeMessage('joinConversation')
-  async handleJoinConversation(
-    @ConnectedSocket() client: AuthenticatedSocket,
-    @MessageBody() dto: JoinConversationDto,
-  ): Promise<{ success: boolean; conversationId: string }> {
-    const userId = this.getSocketUserId(client);
-    await this.conversationsService.validateParticipant(
-      dto.conversationId,
-      userId,
-    );
-
-    await client.join(`conversation:${dto.conversationId}`);
-    return { success: true, conversationId: dto.conversationId };
-  }
-
-  /**
-   * Leaves the conversation room.
-   */
-  @SubscribeMessage('leaveConversation')
-  async handleLeaveConversation(
-    @ConnectedSocket() client: AuthenticatedSocket,
-    @MessageBody() dto: JoinConversationDto,
-  ): Promise<{ success: boolean; conversationId: string }> {
-    await client.leave(`conversation:${dto.conversationId}`);
-    return { success: true, conversationId: dto.conversationId };
-  }
-
-  /**
-   * Sends a message, saves to database, and broadcasts to room.
-   */
   @SubscribeMessage('sendMessage')
   async handleSendMessage(
     @ConnectedSocket() client: AuthenticatedSocket,
@@ -154,21 +151,7 @@ export class MessagingGateway
     const userId = this.getSocketUserId(client);
     const message = await this.messagesService.createMessage(userId, dto);
 
-    this.emitMessageCreated(dto.conversationId, message);
-
     return message;
-  }
-
-  /**
-   * Broadcasts a newly created message to all sockets in the conversation room.
-   */
-  emitMessageCreated(
-    conversationId: string,
-    message: MessageResponseDto,
-  ): void {
-    this.server
-      ?.to(`conversation:${conversationId}`)
-      .emit('messageCreated', message);
   }
 
   /**
@@ -193,10 +176,6 @@ export class MessagingGateway
     const userId = this.getSocketUserId(client);
     const updated = await this.messagesService.editMessage(userId, dto);
 
-    this.server
-      .to(`conversation:${updated.conversationId}`)
-      .emit('messageUpdated', updated);
-
     return updated;
   }
 
@@ -210,14 +189,6 @@ export class MessagingGateway
   ): Promise<MessageResponseDto> {
     const userId = this.getSocketUserId(client);
     const deleted = await this.messagesService.deleteMessage(userId, dto);
-
-    this.server
-      .to(`conversation:${deleted.conversationId}`)
-      .emit('messageDeleted', {
-        messageId: deleted.id,
-        conversationId: deleted.conversationId,
-        isDeleted: true,
-      });
 
     return deleted;
   }

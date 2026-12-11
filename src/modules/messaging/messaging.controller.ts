@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -22,6 +23,11 @@ import { ConversationResponseDto } from './dto/conversation-response.dto.js';
 import { CreateConversationDto } from './dto/create-conversation.dto.js';
 import { MessageQueryDto } from './dto/message-query.dto.js';
 import { PaginatedMessagesResponseDto } from './dto/paginated-messages-response.dto.js';
+import { MarkConversationReadDto } from './dto/conversation-read.dto.js';
+import {
+  ConversationReadResponseDto,
+  UnreadCountResponseDto,
+} from './dto/conversation-read-response.dto.js';
 import { MessagesService } from './messages.service.js';
 
 @ApiTags('Conversations')
@@ -73,6 +79,38 @@ export class MessagingController {
     @CurrentUser() userId: string,
   ): Promise<ConversationResponseDto[]> {
     return this.conversationsService.getUserConversations(userId);
+  }
+
+  @Get('unread-count')
+  @Serialize(UnreadCountResponseDto)
+  @ApiOperation({ summary: 'Get the current user total unread message count' })
+  @ApiResponse({ status: 200, type: UnreadCountResponseDto })
+  @ApiResponse({ status: 401, description: 'User not authenticated' })
+  getUnreadCount(
+    @CurrentUser() userId: string,
+  ): Promise<UnreadCountResponseDto> {
+    return this.conversationsService.getUnreadCount(userId);
+  }
+
+  @Post(':id/read')
+  @HttpCode(200)
+  @Serialize(ConversationReadResponseDto)
+  @ApiOperation({
+    summary: 'Mark the current participant conversation as read',
+  })
+  @ApiResponse({ status: 200, type: ConversationReadResponseDto })
+  @ApiResponse({ status: 401, description: 'User not authenticated' })
+  @ApiResponse({ status: 403, description: 'Not a conversation participant' })
+  @ApiResponse({
+    status: 404,
+    description: 'Conversation or message not found',
+  })
+  markAsRead(
+    @CurrentUser() userId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: MarkConversationReadDto = {},
+  ): Promise<ConversationReadResponseDto> {
+    return this.conversationsService.markAsRead(userId, id, dto.lastMessageId);
   }
 
   @Get(':id/messages')

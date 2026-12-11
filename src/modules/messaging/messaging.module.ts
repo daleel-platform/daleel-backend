@@ -11,11 +11,13 @@ import { MessagingAttachmentsController } from './messaging-attachments.controll
 import { MessagingAttachmentsService } from './messaging-attachments.service.js';
 import { MEDIA_MIME_TO_STORAGE } from './messaging.constants.js';
 import { MessagingController } from './messaging.controller.js';
+import { RealtimeModule } from '../realtime/realtime.module.js';
 import { MessagingGateway } from './messaging.gateway.js';
 
 @Module({
   imports: [
     PrismaModule,
+    RealtimeModule,
     StorageModule,
     JwtModule.register({}),
     MulterModule.registerAsync({

@@ -19,7 +19,7 @@ import {
   mapMessage,
   sanitizeFileName,
 } from './messaging.constants.js';
-import { MessagingGateway } from './messaging.gateway.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 
 @Injectable()
 export class MessagingAttachmentsService {
@@ -33,14 +33,14 @@ export class MessagingAttachmentsService {
     private readonly prisma: PrismaService,
     private readonly conversationsService: ConversationsService,
     private readonly storageService: StorageService,
-    private readonly messagingGateway: MessagingGateway,
+    private readonly realtime: RealtimeService,
   ) {
     this.signMediaUrl = createMediaUrlSigner(this.storageService);
   }
 
   /**
    * Validates participant access, uploads a private attachment to Cloudinary,
-   * persists the message in PostgreSQL, and broadcasts it to the conversation room.
+   * persists the message in PostgreSQL, and broadcasts it to both participants.
    */
   async sendAttachmentMessage(
     userId: string,
@@ -48,7 +48,10 @@ export class MessagingAttachmentsService {
     file: Express.Multer.File | undefined,
     dto: CreateAttachmentMessageDto,
   ): Promise<MessageResponseDto> {
-    await this.conversationsService.validateParticipant(conversationId, userId);
+    const conversation = await this.conversationsService.validateParticipant(
+      conversationId,
+      userId,
+    );
 
     if (!file) {
       throw new BadRequestException('An attachment file is required');
@@ -126,7 +129,11 @@ export class MessagingAttachmentsService {
     }
 
     const response = mapMessage(message, this.signMediaUrl);
-    this.messagingGateway.emitMessageCreated(conversationId, response);
+    this.realtime.emitToUsers(
+      [conversation.participant1Id, conversation.participant2Id],
+      'messageCreated',
+      response,
+    );
     return response;
   }
 

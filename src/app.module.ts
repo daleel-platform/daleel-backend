@@ -1,4 +1,5 @@
 import { MentorsModule } from './modules/mentors/mentors.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app.controller.js';
@@ -31,6 +32,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     AuthModule,
     MentorsModule,
     MessagingModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
